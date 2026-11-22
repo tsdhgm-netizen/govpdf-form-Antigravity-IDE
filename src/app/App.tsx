@@ -457,7 +457,13 @@ export function App() {
           <select
             className="select"
             value={detectorId}
-            onChange={(e) => setDetectorId(e.target.value as DetectorId)}
+            onChange={(e) => {
+              const nextId = e.target.value as DetectorId;
+              setDetectorId(nextId);
+              if (pdfBytes) {
+                runDetection(pdfBytes, pdfFileName, nextId, includeOfficePages);
+              }
+            }}
             title="入力フィールド検出エンジン"
           >
             {DETECTOR_REGISTRY.map((d) => (

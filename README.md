@@ -37,7 +37,18 @@ npm run detect -- samples/kashiwara/r3zyuukaizizenn.pdf
 npm run typecheck
 npm test
 npm run build
+
+# CommonForms (FFDNet-S.onnx) との比較検証（モデル本体は .gitignore 対象）
+npm run fetch-model
+npm run compare
 ```
+
+## 検出方式の比較メモ（Geometry vs CommonForms）
+
+柏原市・八尾市の公開申請書PDF（計5様式）で `Geometry` と `CommonForms (FFDNet-S.onnx)` を実測比較した結果：
+
+- **Geometry（主軸・既定）**：モデル 0MB・検出 0.3〜10ms。日本の行政PDF（Excel/Word出力）特有の `comb` マス目・透明 `○` 丸囲み・日付・市使用欄除外を高精度に処理可能。
+- **CommonForms（オプション・比較/スキャンPDF用）**：画像ベース推論（モデル約36.6MB＋ONNX Runtime）。日本特有の口座振込書・Word承諾書での検出漏れや漢字「口」のチェックボックス誤認が見られるため、通常PDFは Geometry を推奨し、CommonForms は遅延読み込みの切替オプションとして同居させています。
 
 ## ライセンス
 

@@ -9,6 +9,8 @@
     "build": "vite build",
     "preview": "vite preview",
     "fetch-samples": "node scripts/fetch-samples.ts",
+    "fetch-model": "node scripts/fetch-commonforms-model.ts",
+    "compare": "node scripts/compare-detectors.ts",
     "inspect": "node scripts/inspect-pdf.ts",
     "detect": "node scripts/run-detect.ts",
     "smoke:acroform": "node scripts/smoke-acroform.ts",
@@ -17,16 +19,19 @@
   },
   "dependencies": {
     "@pdf-lib/fontkit": "^1.1.1",
+    "onnxruntime-web": "^1.21.0",
     "pdf-lib": "^1.17.1",
     "pdfjs-dist": "^5.4.54",
     "react": "^19.1.0",
     "react-dom": "^19.1.0"
   },
   "devDependencies": {
+    "@napi-rs/canvas": "^0.1.70",
     "@types/node": "^22.15.0",
     "@types/react": "^19.1.2",
     "@types/react-dom": "^19.1.2",
     "@vitejs/plugin-react": "^4.4.1",
+    "onnxruntime-node": "^1.21.0",
     "tsx": "^4.19.4",
     "typescript": "^5.8.3",
     "vite": "^6.3.5",

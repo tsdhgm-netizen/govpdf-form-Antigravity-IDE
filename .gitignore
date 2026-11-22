@@ -2,5 +2,6 @@ node_modules/
 dist/
 out/
 samples/**/*.pdf
+public/models/*.onnx
 *.log
 .DS_Store
