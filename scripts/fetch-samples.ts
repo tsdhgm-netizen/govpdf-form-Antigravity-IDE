@@ -34,6 +34,24 @@ const SAMPLES: SampleSpec[] = [
     outputPath: 'samples/kashiwara/zyuukairiyuusyor3.pdf',
     description: '住宅改修理由書',
   },
+  {
+    id: 'yao-zizennsinnseisyo',
+    url: 'https://www.city.yao.osaka.jp/_res/projects/default_project/_page_/001/008/043/zizennsinnseisyo.pdf',
+    outputPath: 'samples/yao/zizennsinnseisyo.pdf',
+    description: '八尾市 住宅改修事前申請書',
+  },
+  {
+    id: 'yao-syoudakusyo',
+    url: 'https://www.city.yao.osaka.jp/_res/projects/default_project/_page_/001/008/043/syoudakusyo.pdf',
+    outputPath: 'samples/yao/syoudakusyo.pdf',
+    description: '八尾市 住宅改修実施承諾書',
+  },
+  {
+    id: 'yao-shoukanbarai',
+    url: 'https://www.city.yao.osaka.jp/_res/projects/default_project/_page_/001/008/043/shoukanbarai.pdf',
+    outputPath: 'samples/yao/shoukanbarai.pdf',
+    description: '八尾市 住宅改修支給申請書（償還払い）',
+  },
 ];
 
 async function fileExists(path: string): Promise<boolean> {

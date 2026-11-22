@@ -39,15 +39,20 @@ interface TextLine {
 const OFFICE_PAGE_PATTERN =
   /【?(市|区|町|村|県|府|都|庁|事務局|役所|行政|保険者|公印)?使用欄】?|※?(市|区|町|村|庁|事務局)記入欄/;
 
+const OFFICE_SECTION_CUTOFF_PATTERN =
+  /(市|区|町|村|県|府|都|庁|事務局|保険者)?(記入|使用)欄[（(]?(以下|から下).*(記入不要|不要)/;
+
 const OFFICE_CELL_KEYWORDS = [
   '受付印',
   '受付番号',
+  '整理番号',
   '決裁',
   '起案',
   '処理欄',
   '確認印',
   '収受印',
   '市使用欄',
+  '市記入欄',
   '事務局記入欄',
   '記入不要',
 ];
@@ -543,9 +548,9 @@ function detectCircleChoicesOnLine(
             nextDot++;
           }
           const raw = str.slice(cur, nextDot);
-          const trimmed = raw.trim();
-          if (trimmed.length > 0) {
-            const lead = raw.length - raw.trimStart().length;
+          const trimmed = raw.trim().replace(/^[）)」』】]+|[（(「『【]+$/g, '');
+          if (trimmed.length > 0 && !/^[（）()「」『』【】、。,:：]+$/.test(trimmed)) {
+            const lead = raw.indexOf(trimmed);
             tokens.push({
               text: trimmed,
               isDot: false,
@@ -557,18 +562,45 @@ function detectCircleChoicesOnLine(
       }
     }
 
+    // Merge adjacent non-dot tokens separated by a tiny gap (e.g. "1" + "割" -> "1割")
+    const mergedTokens: typeof tokens = [];
+    for (const tok of tokens) {
+      const prev = mergedTokens[mergedTokens.length - 1];
+      if (
+        prev &&
+        !prev.isDot &&
+        !tok.isDot &&
+        tok.rect.x - (prev.rect.x + prev.rect.width) <= 6 &&
+        prev.text.length + tok.text.length <= 10
+      ) {
+        const x1 = Math.min(prev.rect.x, tok.rect.x);
+        const y1 = Math.min(prev.rect.y, tok.rect.y);
+        const x2 = Math.max(prev.rect.x + prev.rect.width, tok.rect.x + tok.rect.width);
+        const y2 = Math.max(prev.rect.y + prev.rect.height, tok.rect.y + tok.rect.height);
+        prev.text = `${prev.text}${tok.text}`;
+        prev.rect = { x: round2(x1), y: round2(y1), width: round2(x2 - x1), height: round2(y2 - y1) };
+      } else {
+        mergedTokens.push({ ...tok, rect: { ...tok.rect } });
+      }
+    }
+
     // Find runs of [word, dot, word, (dot, word)*]
     let i = 0;
-    while (i < tokens.length) {
-      if (!tokens[i].isDot && i + 2 < tokens.length && tokens[i + 1].isDot && !tokens[i + 2].isDot) {
-        const opts: CircleOption[] = [{ label: tokens[i].text, rect: tokens[i].rect }];
+    while (i < mergedTokens.length) {
+      if (
+        !mergedTokens[i].isDot &&
+        i + 2 < mergedTokens.length &&
+        mergedTokens[i + 1].isDot &&
+        !mergedTokens[i + 2].isDot
+      ) {
+        const opts: CircleOption[] = [{ label: mergedTokens[i].text, rect: mergedTokens[i].rect }];
         let j = i + 1;
-        while (j + 1 < tokens.length && tokens[j].isDot && !tokens[j + 1].isDot) {
+        while (j + 1 < mergedTokens.length && mergedTokens[j].isDot && !mergedTokens[j + 1].isDot) {
           // Ensure spatial continuity (not spanning across unrelated columns)
           const prevRect = opts[opts.length - 1].rect;
-          const nextRect = tokens[j + 1].rect;
+          const nextRect = mergedTokens[j + 1].rect;
           if (nextRect.x - (prevRect.x + prevRect.width) > 90) break;
-          opts.push({ label: tokens[j + 1].text, rect: nextRect });
+          opts.push({ label: mergedTokens[j + 1].text, rect: nextRect });
           j += 2;
         }
 
@@ -580,7 +612,7 @@ function detectCircleChoicesOnLine(
           opts.every((o) => /^[0-9０-９]{1,2}$/.test(o.label));
         const hasWideDotSpacing =
           opts.length === 2 &&
-          tokens[i + 1].rect.x - (opts[0].rect.x + opts[0].rect.width) >= 6;
+          mergedTokens[i + 1].rect.x - (opts[0].rect.x + opts[0].rect.width) >= 6;
         const looksLikeHeader =
           opts.length === 2 && opts.some((o) => /[等・内容箇所数量]/.test(o.label) && o.label.length >= 3);
 
@@ -720,15 +752,25 @@ function detectInlineBlanksOnLine(
           fontSize: 10,
         },
       );
-      if (cell) cell.consumed = true;
+      // Only consume compact single-purpose date cells; leave tall multi-line container cells open
+      if (cell && cell.rect.height < 42) cell.consumed = true;
     }
   }
 
-  // 5B. Phone number pattern: ... -( [gap] )- [gap]
-  const openTelIdx = nonSpace.findIndex((t) => /[-－ー]\s*[（(]$/.test(t.str.trim()));
-  const closeTelIdx = nonSpace.findIndex(
-    (t, idx) => idx > openTelIdx && /^[）)]\s*[-－ー]$/.test(t.str.trim()),
+  // 5B. Phone number pattern: ... -( [gap] )- [gap]  OR  電話番号 ( [gap] ) - [gap]
+  const openTelIdx = nonSpace.findIndex(
+    (t, idx) =>
+      /[-－ー―]\s*[（(]$/.test(t.str.trim()) ||
+      (/^[（(]$/.test(t.str.trim()) &&
+        idx > 0 &&
+        /電話|TEL|FAX/i.test(nonSpace[idx - 1].str)),
   );
+  const closeTelIdx =
+    openTelIdx >= 0
+      ? nonSpace.findIndex(
+          (t, idx) => idx > openTelIdx && /^[）)]\s*[-－ー―]?$/.test(t.str.trim()),
+        )
+      : -1;
   if (openTelIdx >= 0 && closeTelIdx > openTelIdx) {
     const openT = nonSpace[openTelIdx];
     const closeT = nonSpace[closeTelIdx];
@@ -748,21 +790,63 @@ function detectInlineBlanksOnLine(
         fontSize: 10,
       });
     }
-    const tailX1 = closeT.x + closeT.width + 1.5;
-    const tailX2 = Math.min(rightBound, tailX1 + 60);
-    if (tailX2 - tailX1 >= 24) {
-      results.push({
-        id: nextId('tel_last'),
-        pageIndex,
-        type: 'text',
-        rect: { x: round2(tailX1), y: fieldY, width: round2(tailX2 - tailX1), height: round2(lineH) },
-        label: '電話番号（加入者番号）',
-        source: 'geometry',
-        confidence: 0.93,
-        rule: 'inline_phone',
-        align: 'center',
-        fontSize: 10,
-      });
+    // Check if there's a standalone dash item right after `）`
+    const dashAfter =
+      closeTelIdx + 1 < nonSpace.length && /^[-－ー―]$/.test(nonSpace[closeTelIdx + 1].str.trim())
+        ? nonSpace[closeTelIdx + 1]
+        : null;
+    const hasDashInClose = /[-－ー―]$/.test(closeT.str.trim());
+    if (dashAfter) {
+      // Two gaps: between `）` and `-`, and after `-`
+      const mid2X1 = closeT.x + closeT.width + 1.5;
+      const mid2X2 = dashAfter.x - 1.5;
+      if (mid2X2 - mid2X1 >= 18) {
+        results.push({
+          id: nextId('tel_mid2'),
+          pageIndex,
+          type: 'text',
+          rect: { x: round2(mid2X1), y: fieldY, width: round2(mid2X2 - mid2X1), height: round2(lineH) },
+          label: '電話番号（局番）',
+          source: 'geometry',
+          confidence: 0.92,
+          rule: 'inline_phone',
+          align: 'center',
+          fontSize: 10,
+        });
+      }
+      const tailX1 = dashAfter.x + dashAfter.width + 1.5;
+      const tailX2 = Math.min(rightBound, tailX1 + 55);
+      if (tailX2 - tailX1 >= 24) {
+        results.push({
+          id: nextId('tel_last'),
+          pageIndex,
+          type: 'text',
+          rect: { x: round2(tailX1), y: fieldY, width: round2(tailX2 - tailX1), height: round2(lineH) },
+          label: '電話番号（加入者番号）',
+          source: 'geometry',
+          confidence: 0.92,
+          rule: 'inline_phone',
+          align: 'center',
+          fontSize: 10,
+        });
+      }
+    } else if (hasDashInClose) {
+      const tailX1 = closeT.x + closeT.width + 1.5;
+      const tailX2 = Math.min(rightBound, tailX1 + 60);
+      if (tailX2 - tailX1 >= 24) {
+        results.push({
+          id: nextId('tel_last'),
+          pageIndex,
+          type: 'text',
+          rect: { x: round2(tailX1), y: fieldY, width: round2(tailX2 - tailX1), height: round2(lineH) },
+          label: '電話番号（加入者番号）',
+          source: 'geometry',
+          confidence: 0.93,
+          rule: 'inline_phone',
+          align: 'center',
+          fontSize: 10,
+        });
+      }
     }
   }
 
@@ -852,6 +936,16 @@ export function detectFormFieldsGeometry(
       height: page.height,
     });
 
+    // Detect mid-page office-use section header (e.g. "市記入欄（以下記入不要）")
+    const sectionCutoffItem = !includeOfficePages
+      ? page.texts.find(
+          (t) =>
+            t.y >= 110 &&
+            OFFICE_SECTION_CUTOFF_PATTERN.test(t.str.replace(/\s+/g, '')),
+        )
+      : undefined;
+    const officeCutoffY = sectionCutoffItem ? sectionCutoffItem.y - 4 : Infinity;
+
     const nextId = makeIdGenerator(page.pageIndex);
     const pageFields: DetectedField[] = [];
 
@@ -865,12 +959,22 @@ export function detectFormFieldsGeometry(
       page.texts,
     );
 
+    // Exclude cells below a mid-page "市記入欄（以下記入不要）" cutoff
+    if (Number.isFinite(officeCutoffY)) {
+      for (const c of cells) {
+        if (c.rect.y >= officeCutoffY) {
+          c.excluded = true;
+          c.excludeReason = 'below_office_section_cutoff';
+        }
+      }
+    }
+
     // Rule 2: Detect Comb (horizontal run of >= 3 equal narrow cells)
     const combUsedCellIds = new Set<number>();
     const rowGroups = new Map<string, GridCell[]>();
     for (const c of cells) {
       if (c.excluded || c.slashed) continue;
-      if (c.rect.width >= 10 && c.rect.width <= 30 && c.rect.height >= 14 && c.rect.height <= 68) {
+      if (c.rect.width >= 10 && c.rect.width <= 36 && c.rect.height >= 14 && c.rect.height <= 68) {
         const key = `${Math.round(c.rect.y / 2)}_${Math.round(c.rect.height / 2)}`;
         const arr = rowGroups.get(key) ?? [];
         arr.push(c);
@@ -1024,6 +1128,8 @@ export function detectFormFieldsGeometry(
       if (usedHIndices.has(hi)) continue;
       const h = hLines[hi];
       const segLen = h.x2 - h.x1;
+      // Skip full-width dashed section-divider / tear-off lines
+      if (h.dashed && segLen >= page.width * 0.65) continue;
       if (segLen < 40) continue;
 
       // Find text items sitting immediately above this horizontal segment
@@ -1079,6 +1185,25 @@ export function detectFormFieldsGeometry(
         .map((t) => t.str.trim())
         .join('')
         .slice(0, 16);
+
+      // Also check text immediately to the left of the underline start (e.g. "受付番号 ______")
+      const nearbyLeft = page.texts
+        .filter(
+          (t) =>
+            t.str.trim().length > 0 &&
+            Math.abs(t.y + t.height - h.y) <= 10 &&
+            t.x + t.width <= h.x1 + 4 &&
+            h.x1 - (t.x + t.width) <= 45,
+        )
+        .map((t) => t.str.trim())
+        .join('');
+      const combinedLeft = `${nearbyLeft}${labelText}`.replace(/\s+/g, '');
+      if (
+        !includeOfficePages &&
+        OFFICE_CELL_KEYWORDS.some((kw) => combinedLeft.includes(kw))
+      ) {
+        continue;
+      }
 
       pageFields.push({
         id: nextId('underline'),
@@ -1171,26 +1296,49 @@ export function detectFormFieldsGeometry(
         }
       }
 
-      // 7C. Cell with internal left-aligned sub-labels (e.g. 届出者: 氏名等 / 電話番号)
+      // 7C. Cell with internal left-aligned sub-labels (e.g. 届出者: 氏名等 / 電話番号, or large申請者 box: 住所 / 氏名)
       const subLabels = cell.nonSpaceTexts.filter(
         (t) =>
-          SUB_LABEL_PATTERN.test(t.str.trim()) &&
-          t.x - cell.rect.x <= 24 &&
+          SUB_LABEL_PATTERN.test(t.str.trim().replace(/\s+/g, '')) &&
+          t.x - cell.rect.x <= 90 &&
           t.width <= cw * 0.25,
       );
       if (ch >= 34 && subLabels.length > 0) {
         for (const sl of subLabels) {
-          // Find any non-space text to the right on the same baseline (e.g. "本人との関係...")
-          const rightBlocker = cell.nonSpaceTexts
+          // Find non-space items to the right on the same baseline
+          const sameLineRight = cell.nonSpaceTexts
             .filter(
               (o) =>
                 o !== sl &&
-                o.x > sl.x + sl.width + 4 &&
+                o.x > sl.x + sl.width + 2 &&
                 Math.abs(o.y - sl.y) <= Math.max(8, sl.height),
             )
-            .sort((a, b) => a.x - b.x)[0];
+            .sort((a, b) => a.x - b.x);
 
-          const fx1 = sl.x + sl.width + 4;
+          // Skip if this sub-label is `電話番号` already handled by inline_phone on the same baseline
+          if (
+            /電話|TEL/i.test(sl.str) &&
+            pageFields.some(
+              (f) => f.rule === 'inline_phone' && Math.abs(f.rect.y - sl.y) <= 8,
+            )
+          ) {
+            continue;
+          }
+
+          // Handle short pre-filled municipality prefix right after 住所 (e.g. "住所 八尾市   ")
+          let fx1 = sl.x + sl.width + 4;
+          let rightBlocker = sameLineRight[0];
+          if (
+            /住所|所在地/.test(sl.str) &&
+            rightBlocker &&
+            rightBlocker.x - (sl.x + sl.width) <= 30 &&
+            rightBlocker.width <= 80 &&
+            /[都道府県市区町村]$/.test(rightBlocker.str.trim())
+          ) {
+            fx1 = rightBlocker.x + rightBlocker.width + 4;
+            rightBlocker = sameLineRight[1];
+          }
+
           const fx2 = rightBlocker ? rightBlocker.x - 6 : cell.rect.x + cw - pad;
           if (fx2 - fx1 >= 55) {
             const fh = Math.min(20, Math.max(15, sl.height + 6));
@@ -1325,13 +1473,13 @@ export function detectFormFieldsGeometry(
         }
       }
 
-      // 7F. Vertical numbered choice list inside a cell (e.g. "1 普通預金 / 2 当座預金 / 3 その他")
+      // 7F. Vertical numbered choice list inside a cell (e.g. "1 普通預金 / 2 当座預金 / 3 その他" or "１普通預金")
       if (
         cellLines.length >= 2 &&
         cellLines.length <= 6 &&
         cellLines.every((cl) => {
           const txt = cl.items.map((t) => t.str).join('').trim();
-          return /^[1-9１-９]\s+\S{1,12}$/.test(txt);
+          return /^[1-9１-９]\s*[^\d０-９\s]\S{0,11}$/.test(txt);
         })
       ) {
         const opts: CircleOption[] = cellLines.map((cl) => {
@@ -1413,9 +1561,10 @@ export function detectFormFieldsGeometry(
       });
     }
 
-    // Clamp & deduplicate overlapping fields of same type on this page
+    // Clamp, apply office section cutoff, & deduplicate overlapping fields of same type on this page
     const cleaned: DetectedField[] = [];
     for (const f of pageFields) {
+      if (Number.isFinite(officeCutoffY) && f.rect.y >= officeCutoffY) continue;
       f.rect = clampRect(f.rect, page.width, page.height);
       if (f.options) {
         f.options = f.options.map((o) => ({

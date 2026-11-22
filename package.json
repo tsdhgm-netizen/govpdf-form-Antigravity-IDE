@@ -5,6 +5,9 @@
   "type": "module",
   "description": "Japanese government PDF auto form-field detection & AcroForm generator",
   "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
     "fetch-samples": "node scripts/fetch-samples.ts",
     "inspect": "node scripts/inspect-pdf.ts",
     "detect": "node scripts/run-detect.ts",
@@ -15,12 +18,18 @@
   "dependencies": {
     "@pdf-lib/fontkit": "^1.1.1",
     "pdf-lib": "^1.17.1",
-    "pdfjs-dist": "^5.4.54"
+    "pdfjs-dist": "^5.4.54",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0"
   },
   "devDependencies": {
     "@types/node": "^22.15.0",
+    "@types/react": "^19.1.2",
+    "@types/react-dom": "^19.1.2",
+    "@vitejs/plugin-react": "^4.4.1",
     "tsx": "^4.19.4",
     "typescript": "^5.8.3",
+    "vite": "^6.3.5",
     "vitest": "^3.1.4"
   }
 }

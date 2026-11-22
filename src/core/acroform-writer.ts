@@ -1,7 +1,6 @@
 import {
   PDFDocument,
   PDFName,
-  PDFBool,
   PDFString,
   PDFDict,
   PDFArray,
@@ -110,7 +109,12 @@ function registerJapaneseCidFormFont(pdfDoc: PDFDocument): string {
 
   fontDict.set(PDFName.of(fontAlias), type0FontRef);
   fontDict.set(PDFName.of('Helv'), helvFontRef);
-  acroFormDict.set(PDFName.of('NeedAppearances'), PDFBool.True);
+  // IMPORTANT: Do NOT set /NeedAppearances true!
+  // Setting /NeedAppearances true causes PDFium (Chrome/Edge) and Acrobat to ignore
+  // our custom vector oval (○) and transparent checkmark (✓) /AP streams on buttons
+  // and fall back to ZapfDingbats checkmark (4). Empty text fields still generate
+  // appearances dynamically from /DA + /DR /Font when the user types into them.
+  acroFormDict.delete(PDFName.of('NeedAppearances'));
   acroFormDict.set(PDFName.of('DA'), PDFString.of(`/${fontAlias} 0 Tf 0 g`));
 
   return fontAlias;
@@ -149,6 +153,7 @@ function applyTransparentButtonAppearance(
       Type: PDFName.of('XObject'),
       Subtype: PDFName.of('Form'),
       FormType: PDFNumber.of(1),
+      Matrix: ctx.obj([1, 0, 0, 1, 0, 0]),
       BBox: ctx.obj([0, 0, w, h]),
       Resources: ctx.obj({}),
     });
@@ -169,8 +174,8 @@ function applyTransparentButtonAppearance(
     const y3 = (h * 0.82).toFixed(2);
     yesOps = `q 0 0 0 RG ${lw.toFixed(2)} w 1 J 1 j ${x1} ${y1} m ${x2} ${y2} l ${x3} ${y3} l S Q`;
   } else {
-    // Smooth 4-segment cubic Bezier ellipse (○) around the choice word
-    const pad = 0.8;
+    // Smooth 4-segment cubic Bezier oval (○) around the Japanese choice text
+    const pad = 0.9;
     const cx = w / 2;
     const cy = h / 2;
     const rx = Math.max(2, w / 2 - pad);
@@ -180,7 +185,7 @@ function applyTransparentButtonAppearance(
     const ky = ry * k;
     const f = (n: number) => n.toFixed(2);
     yesOps = [
-      'q 0 0 0 RG 1.15 w',
+      'q 0 0 0 RG 1.35 w',
       `${f(cx + rx)} ${f(cy)} m`,
       `${f(cx + rx)} ${f(cy + ky)} ${f(cx + kx)} ${f(cy + ry)} ${f(cx)} ${f(cy + ry)} c`,
       `${f(cx - kx)} ${f(cy + ry)} ${f(cx - rx)} ${f(cy + ky)} ${f(cx - rx)} ${f(cy)} c`,
@@ -201,14 +206,17 @@ function applyTransparentButtonAppearance(
   });
 
   field.acroField.dict.set(PDFName.of('V'), PDFName.of('Off'));
+  field.acroField.dict.delete(PDFName.of('DA'));
   for (const widget of field.acroField.getWidgets()) {
     widget.dict.set(PDFName.of('AP'), apDict);
     widget.dict.set(PDFName.of('AS'), PDFName.of('Off'));
-    // Remove opaque background (/BG) and border (/BC) from appearance characteristics (/MK)
+    widget.dict.delete(PDFName.of('DA'));
+    // Remove opaque background (/BG), border (/BC), and ZapfDingbats caption (/CA)
     const mk = widget.dict.lookupMaybe(PDFName.of('MK'), PDFDict);
     if (mk) {
       mk.delete(PDFName.of('BG'));
       mk.delete(PDFName.of('BC'));
+      mk.delete(PDFName.of('CA'));
     }
     widget.dict.set(PDFName.of('Border'), ctx.obj([0, 0, 0]));
   }
@@ -342,10 +350,8 @@ export async function applyFieldsToPdf(
     }
   }
 
-  // Ensure /NeedAppearances stays true after pdf-lib saves
-  if (useJapaneseCidFont) {
-    form.acroForm.dict.set(PDFName.of('NeedAppearances'), PDFBool.True);
-  }
+  // Ensure /NeedAppearances is omitted so viewers strictly honor our custom ○ / ✓ /AP streams
+  form.acroForm.dict.delete(PDFName.of('NeedAppearances'));
 
   // Verify /Fields array exists
   const fieldsArr = form.acroForm.dict.lookupMaybe(PDFName.of('Fields'), PDFArray);
