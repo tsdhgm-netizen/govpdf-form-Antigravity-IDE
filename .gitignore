@@ -1,0 +1,6 @@
+node_modules/
+dist/
+out/
+samples/**/*.pdf
+*.log
+.DS_Store

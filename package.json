@@ -1,0 +1,26 @@
+{
+  "name": "govpdf-form",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Japanese government PDF auto form-field detection & AcroForm generator",
+  "scripts": {
+    "fetch-samples": "node scripts/fetch-samples.ts",
+    "inspect": "node scripts/inspect-pdf.ts",
+    "detect": "node scripts/run-detect.ts",
+    "smoke:acroform": "node scripts/smoke-acroform.ts",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@pdf-lib/fontkit": "^1.1.1",
+    "pdf-lib": "^1.17.1",
+    "pdfjs-dist": "^5.4.54"
+  },
+  "devDependencies": {
+    "@types/node": "^22.15.0",
+    "tsx": "^4.19.4",
+    "typescript": "^5.8.3",
+    "vitest": "^3.1.4"
+  }
+}
