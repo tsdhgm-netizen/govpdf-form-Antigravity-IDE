@@ -1,6 +1,5 @@
 import { extractPdfGeometry } from './pdf-extract.ts';
 import { detectFormFieldsGeometry } from './geometry-detector.ts';
-import { createBrowserCommonFormsDetector } from './commonforms-browser.ts';
 import type { FormDocumentSchema } from './schema.ts';
 
 export type DetectorId = 'geometry' | 'commonforms' | 'hybrid';
@@ -75,17 +74,19 @@ export const geometryDetector: FormDetector = {
   },
 };
 
-export const commonformsBrowserDetector: FormDetector =
-  createBrowserCommonFormsDetector();
-
 /**
- * Registry of available form field detectors.
- * Geometry and CommonForms (ONNX) share the exact same FormDetector contract.
+ * Registry of form field detectors enabled in the Web app.
+ * Production web builds ship with the lightweight, zero-weight Geometry detector
+ * (~2.5 MB total, full offline PWA support). Optional adapters such as
+ * `createBrowserCommonFormsDetector()` can be registered via `registerDetector()`.
  */
-export const DETECTOR_REGISTRY: FormDetector[] = [
-  geometryDetector,
-  commonformsBrowserDetector,
-];
+export const DETECTOR_REGISTRY: FormDetector[] = [geometryDetector];
+
+export function registerDetector(detector: FormDetector): void {
+  if (!DETECTOR_REGISTRY.some((d) => d.id === detector.id)) {
+    DETECTOR_REGISTRY.push(detector);
+  }
+}
 
 export function getDetectorById(id: DetectorId): FormDetector {
   return DETECTOR_REGISTRY.find((d) => d.id === id) ?? geometryDetector;
